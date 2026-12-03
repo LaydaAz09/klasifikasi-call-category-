@@ -33,7 +33,7 @@ th{position:sticky;top:0;background:var(--card)}td.n{text-align:right}tr.h td{ba
 <body>
 <main>
 <h1>📊 Klasifikasi Case Category &amp; Kategori Permasalahan</h1>
-<p class="s">Upload Excel dengan kolom <b>Category</b>, <b>Kategori Permasalahan</b>, <b>Deskripsi</b>. Diproses di browser, tidak ada data yang dikirim ke server.</p>
+<p class="s">Upload Excel dengan kolom <b>Channel</b>, <b>Category</b>, <b>Kategori Permasalahan</b>, <b>Deskripsi</b>. Data yang diproses hanya Channel <b>Phone</b>. Diproses di browser, tidak ada data yang dikirim ke server.</p>
 
 <div class="card">
   <div id="drop">Klik atau seret file Excel (.xlsx / .xlsm / .xls) ke sini</div>
@@ -132,19 +132,28 @@ function klasifikasi(kp,desk){
 }
 
 // ---------------------------------------------------------------- proses data
-const WAJIB=["Category","Kategori Permasalahan","Deskripsi"];
+const WAJIB=["Channel","Category","Kategori Permasalahan","Deskripsi"];
 function prosesData(aoa){
   const head=(aoa[0]||[]).map(x=>String(x).trim().toLowerCase());
   const idx=WAJIB.map(k=>head.indexOf(k.toLowerCase()));
-  const ok=idx.every(i=>i>=0), pos=ok?idx:[0,1,2];
+
+  // Kolom Channel wajib tersedia agar data yang dihitung hanya Phone.
+  if(idx.some(i=>i<0)){
+    return {rows:[],ok:false,error:"Kolom wajib tidak lengkap. Pastikan terdapat kolom Channel, Category, Kategori Permasalahan, dan Deskripsi."};
+  }
+
+  const [iChannel,iCategory,iKategori,iDeskripsi]=idx;
   const out=[];
   for(const r of aoa.slice(1)){
-    const [c,k,d]=pos.map(i=>r[i]??"");
+    const channel=bersih(r[iChannel]??"");
+    if(channel.toLowerCase()!=="phone")continue;
+
+    const c=r[iCategory]??"", k=r[iKategori]??"", d=r[iDeskripsi]??"";
     if(![c,k,d].some(x=>String(x).trim()!==""))continue;
     const kp=kpBaku(k)||bersih(k);
     out.push({Category:bersih(c),kp,desk:String(d).replace(/\u00a0/g," ").trim(),sub:klasifikasi(kp,d)});
   }
-  return {rows:out,ok};
+  return {rows:out,ok:true};
 }
 
 // ---------------------------------------------------------------- tulis Excel (rumus hidup)
@@ -234,10 +243,16 @@ h3{margin:0 0 8px;font-size:15px;color:#0b5d3b}.sp{margin-top:14px}.sc{margin:16
 `;
 function dashHtml(rows,bulan){
   const n=x=>Math.round(x).toLocaleString("id-ID"), p=x=>x.toFixed(2).replace(".",",")+"%", pc=(a,b)=>b?a*100/b:0;
-  const ter=rows.filter(r=>r.sub!=="-"), total=ter.length;
-  const per=KATEGORI.map((k,i)=>{const d=ter.filter(r=>r.kp===k.nama),c={};d.forEach(r=>c[r.sub]=(c[r.sub]||0)+1);
+  // KPI utama dihitung dari SELURUH baris Channel Phone, bukan hanya baris
+  // yang berhasil masuk ke enam kategori klasifikasi.
+  const total=rows.length;
+  const inf=rows.filter(r=>bersih(r.Category).toLowerCase()==="informasi").length;
+  const req=rows.filter(r=>bersih(r.Category).toLowerCase()==="request").length;
+  const lain=rows.filter(r=>r.sub==="Lainnya").length;
+
+  // Rincian enam kategori tetap dihitung berdasarkan Kategori Permasalahan.
+  const per=KATEGORI.map((k,i)=>{const d=rows.filter(r=>r.kp===k.nama),c={};d.forEach(r=>c[r.sub]=(c[r.sub]||0)+1);
     return {nama:k.nama,kat:SING[i],cat:k.cat,tot:d.length,lain:c["Lainnya"]||0,subs:k.subs.map(s=>[s,c[s]||0])};});
-  const inf=per.filter(k=>k.cat==="Informasi").reduce((a,k)=>a+k.tot,0), req=total-inf, lain=per.reduce((a,k)=>a+k.lain,0);
   const kartu=(ik,l,v,m,ex)=>`<div class="kt${m?" mrh":""}"><div class="ic">${ik}</div><div><div class="kl">${esc(l)}</div><div class="kv">${v}</div>${ex||""}</div></div>`;
   const c4=kartu("🗂","Total Kasus",n(total))+kartu("ℹ","Informasi",n(inf))+kartu("📝","Request",n(req))+kartu("⚠","Masuk 'Lainnya'",n(lain),true);
   const c3=kartu("%","% Informasi",p(pc(inf,total)))+kartu("%","% Request",p(pc(req,total)));
@@ -257,7 +272,7 @@ function dashHtml(rows,bulan){
   const t5=top5("Informasi (Top 5 Sub Kategori)",topSub("Informasi"),inf)+top5("Request (Top 5 Sub Kategori)",topSub("Request"),req)+top5("Perlu Dicek: 'Lainnya' per Kategori",topL,lain);
   const detail=per.map(k=>{const m=Math.max(1,...k.subs.map(s=>s[1]));
     return `<div class="pn"><h3>${esc(k.nama)}<span class="chip">${k.cat} · ${n(k.tot)}</span></h3>${k.subs.map(s=>batang(s[0],s[1],m,s[0]==="Lainnya"?"am":"")).join("")}</div>`;}).join("");
-  return `<style>${DSH_CSS}</style><div class="wrap"><div class="hd">📊 Dashboard Klasifikasi Case — ${esc(bulan)}<small>${n(rows.length)} baris data · ${n(total)} terklasifikasi · ${n(rows.length-total)} di luar 6 kategori</small></div><div class="top"><div class="c4">${c4}</div><div class="c3">${c3}</div></div><div class="mn"><div class="pn"><h3>Rekap per Kategori Permasalahan</h3>${tabel}</div><div class="pn"><h3>Total per Kategori Permasalahan</h3>${bars}<h3 class="sp">Informasi vs Request</h3><div class="dw">${donat}${lg}</div></div></div><div class="t5">${t5}</div><h3 class="sc">Rincian Sub Kategori</h3><div class="dg">${detail}</div></div>${FIT}`;
+  return `<style>${DSH_CSS}</style><div class="wrap"><div class="hd">📊 Dashboard Klasifikasi Case — ${esc(bulan)}<small>${n(rows.length)} baris data Channel Phone · ${n(rows.filter(r=>r.sub!=="-").length)} terklasifikasi · ${n(rows.filter(r=>r.sub==="-").length)} di luar 6 kategori</small></div><div class="top"><div class="c4">${c4}</div><div class="c3">${c3}</div></div><div class="mn"><div class="pn"><h3>Rekap per Kategori Permasalahan</h3>${tabel}</div><div class="pn"><h3>Total per Kategori Permasalahan</h3>${bars}<h3 class="sp">Informasi vs Request</h3><div class="dw">${donat}${lg}</div></div></div><div class="t5">${t5}</div><h3 class="sc">Rincian Sub Kategori</h3><div class="dg">${detail}</div></div>${FIT}`;
 }
 
 // ---------------------------------------------------------------- UI
@@ -267,10 +282,17 @@ const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>]/g,c=>({
 function bacaSheet(){
   $("msg").textContent="";
   const aoa=XLSX.utils.sheet_to_json(wbIn.Sheets[$("sheet").value],{header:1,defval:"",raw:false});
-  const {rows,ok}=prosesData(aoa); hasil=rows;
-  if(!ok)$("msg").textContent="Header tidak lengkap, jadi 3 kolom pertama dipakai sebagai Category, Kategori Permasalahan, Deskripsi.";
-  const ter=rows.filter(r=>r.sub!=="-"), lain=rows.filter(r=>r.sub==="Lainnya");
-  $("stat").innerHTML=[["Total baris",rows.length],["Terklasifikasi",ter.length],["Masuk 'Lainnya'",lain.length],["Di luar 6 kategori",rows.length-ter.length]]
+  const {rows,ok,error}=prosesData(aoa); hasil=rows;
+  if(!ok){
+    $("msg").textContent=error;
+    $("hasil").classList.add("hide");
+    $("dl").disabled=true;
+    return;
+  }
+  $("msg").textContent="Filter aktif: hanya data dengan Channel = Phone yang dihitung.";
+  const ter=rows.filter(r=>r.sub!=="-");
+  const lain=rows.filter(r=>r.sub==="Lainnya");
+  $("stat").innerHTML=[["Total baris Phone",rows.length],["Terklasifikasi",ter.length],["Masuk 'Lainnya'",lain.length],["Di luar 6 kategori",rows.length-ter.length]]
     .map(([a,b])=>`<div><b>${b.toLocaleString("id-ID")}</b><span>${a}</span></div>`).join("");
   $("hasil").classList.remove("hide"); $("dl").disabled=false; tampil();
 }
