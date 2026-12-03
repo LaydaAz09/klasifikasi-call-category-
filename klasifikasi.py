@@ -1,6 +1,8 @@
-"""Logika klasifikasi (diambil dari notebook). Dipakai oleh app.py."""
-# 2. Aturan klasifikasi (jalankan saja)
-
+"""
+Klasifikasi Case Category & Kategori Permasalahan  (Streamlit, satu file).
+Jalankan:  streamlit run app.py
+Butuh   :  pip install streamlit pandas openpyxl
+"""
 import io
 import re
 
@@ -360,6 +362,15 @@ def tulis_rekap(wb: Workbook, baris_akhir: int, bulan: str = BULAN) -> None:
     ws.sheet_view.showGridLines = False
 
 
+def saring_channel(df: pd.DataFrame, pilihan) -> pd.DataFrame:
+    """Ambil hanya baris dengan Channel yang dipilih (tidak peduli huruf besar/kecil & spasi)."""
+    peta = {str(c).strip().lower(): c for c in df.columns}
+    if "channel" not in peta:
+        return df
+    nilai = df[peta["channel"]].astype(str).str.strip().str.lower()
+    return df[nilai.isin([str(p).strip().lower() for p in pilihan])].copy()
+
+
 def buat_excel(df: pd.DataFrame, bulan: str = BULAN) -> bytes:
     """DataFrame hasil proses_data -> isi file Excel (sheet Rekap berumus + Data Klasifikasi)."""
     wb = Workbook()
@@ -370,8 +381,14 @@ def buat_excel(df: pd.DataFrame, bulan: str = BULAN) -> bytes:
     return buf.getvalue()
 
 
+def kasus_info_req(df: pd.DataFrame) -> pd.DataFrame:
+    """Populasi 'Total Kasus' = semua baris ber-Category Informasi atau Request."""
+    kat = df["Category"].astype(str).str.strip().str.lower()
+    return df[kat.isin(["informasi", "request"])]
+
+
 # ---------------------------------------------------------------- dashboard (hanya untuk tampilan Streamlit)
-BATAS_LAINNYA = 5.0  # % 'Lainnya' yang dianggap wajar (hijau bila di bawahnya, merah bila lebih). Ubah sesuai kebutuhan.
+BATAS_LAINNYA = 5.0  # % 'Lainnya' yang dianggap wajar (hijau bila di bawahnya, merah bila lebih)
 _SING = ["Aktivasi SMS/MBanking", "Layanan CC/IVR/Web", "Transaksi SMS/MBanking",
          "Pendaftaran/Penghapusan", "Reg/Blokir/Disable", "Reset/Unlock"]
 
@@ -387,8 +404,6 @@ body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:#f1f6f3;color:#
 .ic{width:40px;height:40px;border-radius:50%;background:#0b5d3b;color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}
 .mrh .ic{background:#d93025}
 .kl{font-size:12px;color:#51625a}.kv{font-size:26px;font-weight:700;line-height:1.1;white-space:nowrap}.tg{font-size:11px;color:#51625a}
-.bd{display:inline-block;width:22px;height:22px;border-radius:50%;text-align:center;line-height:22px;color:#fff;font-size:13px;margin-left:6px;vertical-align:middle}
-.bd.ok{background:#1a9b5a}.bd.no{background:#d93025}
 .mn{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-top:12px}
 .pn{background:#fff;border:1px solid #d7e6dc;border-radius:10px;padding:12px}
 h3{margin:0 0 8px;font-size:15px;color:#0b5d3b}.sp{margin-top:14px}.sc{margin:16px 0 8px}
@@ -399,7 +414,7 @@ h3{margin:0 0 8px;font-size:15px;color:#0b5d3b}.sp{margin-top:14px}.sc{margin:16
 .tb tr.ft td{background:#d6efc7;font-weight:700}
 .br{display:grid;grid-template-columns:minmax(150px,45%) 1fr 48px;gap:8px;align-items:center;margin:5px 0;font-size:12.5px}
 .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tr{background:#e6f1ea;border-radius:4px;height:14px}.tr i{display:block;height:100%;background:#0b5d3b;border-radius:4px}.tr i.am{background:#f0a030}
+.tr{background:#e6f1ea;border-radius:4px;height:14px}.tr i{display:block;height:100%;background:#0b5d3b;border-radius:4px}.tr i.am{background:#f0a030}.tr i.ab{background:#9aa8a0}
 .br b{text-align:right}
 .dw{display:flex;align-items:center;gap:16px}.dn{width:150px}.dt{font-size:6px;font-weight:700;fill:#0b5d3b}
 .lg div{margin:4px 0;font-size:13px}.lg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
@@ -409,12 +424,11 @@ h3{margin:0 0 8px;font-size:15px;color:#0b5d3b}.sp{margin-top:14px}.sc{margin:16
 @media(max-width:1000px){.top,.mn,.t5,.dg{grid-template-columns:1fr}.c4{grid-template-columns:repeat(2,1fr)}}
 """
 
+_FIT = '<script>function fit(){try{var h=document.querySelector(".wrap").offsetHeight+4;window.frameElement.style.height=h+"px"}catch(e){}}window.addEventListener("load",fit);window.addEventListener("resize",fit);if(window.ResizeObserver)new ResizeObserver(fit).observe(document.querySelector(".wrap"));fit()</' + 'script>'
 
-_FIT = '<script>function fit(){try{var h=document.querySelector(".wrap").offsetHeight+4;window.frameElement.style.height=h+"px"}catch(e){}}window.addEventListener("load",fit);window.addEventListener("resize",fit);if(window.ResizeObserver)new ResizeObserver(fit).observe(document.querySelector(".wrap"));fit()</' + 'script>'  # iframe menyesuaikan tinggi dengan isi (tanpa ruang kosong)
 
-
-def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
-    """HTML dashboard bergaya hijau (kartu KPI, tabel, grafik batang, donat, Top 5). Hanya untuk tampilan layar."""
+def html_dashboard(df: pd.DataFrame, bulan: str = BULAN, info_channel: str = "") -> str:
+    """HTML dashboard (kartu KPI, tabel, grafik, donat, Top 5). Hanya untuk tampilan layar."""
     from html import escape as e
 
     def n(x):
@@ -426,21 +440,25 @@ def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
     def pc(a, b):
         return a * 100.0 / b if b else 0.0
 
-    ter = df[df["Sub Kategori"] != "-"]
-    total = len(ter)
+    kasus = kasus_info_req(df)                       # populasi: Informasi + Request
+    total = len(kasus)
+    kat = kasus["Category"].astype(str).str.strip().str.lower()
+    inf = int((kat == "informasi").sum())
+    req = total - inf
+    ter = kasus[kasus["Sub Kategori"] != "-"]        # yang dirinci ke 6 kategori
+    lain_kp = total - len(ter)                       # Informasi/Request di luar 6 kategori
+
     per = []
     for i, (nama, _pola, cat, subs) in enumerate(KATEGORI):
         d = ter[ter["Kategori Permasalahan"] == nama]
         cnt = d["Sub Kategori"].value_counts()
         per.append({"nama": nama, "kat": _SING[i], "cat": cat, "tot": len(d),
                     "lain": int(cnt.get("Lainnya", 0)), "subs": [(s, int(cnt.get(s, 0))) for s in subs]})
-    inf = sum(k["tot"] for k in per if k["cat"] == "Informasi")
-    req = total - inf
     lain = sum(k["lain"] for k in per)
 
-    def kartu(ikon, label, nilai, merah=False, extra=""):
+    def kartu(ikon, label, nilai, merah=False):
         return (f'<div class="kt{" mrh" if merah else ""}"><div class="ic">{ikon}</div>'
-                f'<div><div class="kl">{e(label)}</div><div class="kv">{nilai}</div>{extra}</div></div>')
+                f'<div><div class="kl">{e(label)}</div><div class="kv">{nilai}</div></div></div>')
 
     c4 = (kartu("🗂", "Total Kasus", n(total)) + kartu("ℹ", "Informasi", n(inf)) +
           kartu("📝", "Request", n(req)) + kartu("⚠", "Masuk 'Lainnya'", n(lain), True))
@@ -452,8 +470,11 @@ def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
         baris += (f'<tr><td class="l">{e(k["nama"])}</td><td>{k["cat"]}</td><td>{n(k["tot"])}</td>'
                   f'<td>{p(pc(k["tot"], total))}</td><td>{n(k["lain"])}</td>'
                   f'<td class="{"no" if pl >= BATAS_LAINNYA else "ok"}">{p(pl)}</td></tr>')
+    if lain_kp:
+        baris += (f'<tr><td class="l">Kategori lain (di luar 6 kategori)</td><td>Informasi / Request</td>'
+                  f'<td>{n(lain_kp)}</td><td>{p(pc(lain_kp, total))}</td><td>-</td><td>-</td></tr>')
     baris += (f'<tr class="ft"><td class="l">Total</td><td></td><td>{n(total)}</td><td>100,00%</td>'
-              f'<td>{n(lain)}</td><td>{p(pc(lain, total))}</td></tr>')
+              f'<td>{n(lain)}</td><td>{p(pc(lain, len(ter)))}</td></tr>')
     tabel = ('<table class="tb"><tr><th>Kategori Permasalahan</th><th>Case Category</th><th>Total</th>'
              f'<th>% Share</th><th>Lainnya</th><th>% Lainnya</th></tr>{baris}</table>')
 
@@ -461,8 +482,10 @@ def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
         return (f'<div class="br"><span class="bl" title="{e(label)}">{e(label)}</span>'
                 f'<div class="tr"><i class="{kelas}" style="width:{pc(v, m):.1f}%"></i></div><b>{n(v)}</b></div>')
 
-    mx = max([k["tot"] for k in per] + [1])
+    mx = max([k["tot"] for k in per] + [lain_kp, 1])
     bars = "".join(batang(k["kat"], k["tot"], mx) for k in per)
+    if lain_kp:
+        bars += batang("Kategori lain (di luar 6)", lain_kp, mx, "ab")
     pi = pc(inf, total)
     donat = ('<svg viewBox="0 0 42 42" class="dn"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#a8d5b9" stroke-width="6"/>'
              f'<circle cx="21" cy="21" r="15.9155" fill="none" stroke="#0b5d3b" stroke-width="6" '
@@ -492,9 +515,11 @@ def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
         rows = "".join(batang(s, v, m, "am" if s == "Lainnya" else "") for s, v in k["subs"])
         detail += f'<div class="pn"><h3>{e(k["nama"])}<span class="chip">{k["cat"]} · {n(k["tot"])}</span></h3>{rows}</div>'
 
+    ket = f" · Channel: {e(info_channel)}" if info_channel else ""
     return (f'<style>{_CSS}</style><div class="wrap">'
             f'<div class="hd">📊 Dashboard Klasifikasi Case — {e(bulan)}'
-            f'<small>{n(len(df))} baris data · {n(total)} terklasifikasi · {n(len(df) - total)} di luar 6 kategori</small></div>'
+            f'<small>{n(len(df))} baris data{ket} · {n(total)} kasus Informasi + Request · '
+            f'{n(len(ter))} dirinci ke 6 kategori · {n(lain_kp)} di kategori lain</small></div>'
             f'<div class="top"><div class="c4">{c4}</div><div class="c3">{c3}</div></div>'
             f'<div class="mn"><div class="pn"><h3>Rekap per Kategori Permasalahan</h3>{tabel}</div>'
             f'<div class="pn"><h3>Total per Kategori Permasalahan</h3>{bars}'
@@ -503,16 +528,13 @@ def html_dashboard(df: pd.DataFrame, bulan: str = BULAN) -> str:
 
 
 # ============ TAMPILAN STREAMLIT ============
-import pandas as pd
 import streamlit as st
-
 import streamlit.components.v1 as components
-
 
 st.set_page_config(page_title="Klasifikasi Case", page_icon="📊", layout="wide")
 st.title("📊 Klasifikasi Case Category & Kategori Permasalahan")
 st.caption(
-    "Upload Excel dengan kolom **Category**, **Kategori Permasalahan**, **Deskripsi** "
+    "Upload Excel dengan kolom **Category**, **Kategori Permasalahan**, **Deskripsi**, **Channel** "
     "(posisi bebas). Hasilnya: kolom *Sub Kategori* + rekap berumus yang bisa diunduh."
 )
 
@@ -531,23 +553,40 @@ try:
     if len(xl.sheet_names) > 1:
         sheet = st.sidebar.selectbox("Sheet", xl.sheet_names)
     mentah = xl.parse(sheet)
-except Exception as e:
-    st.error(f"File tidak bisa dibaca: {e}")
+except Exception as err:
+    st.error(f"File tidak bisa dibaca: {err}")
     st.stop()
 
 peta = {str(c).strip().lower() for c in mentah.columns}
 if not all(k.lower() in peta for k in KOLOM_WAJIB):
     st.warning("Header tidak lengkap, jadi 3 kolom pertama dipakai sebagai Category, Kategori Permasalahan, Deskripsi.")
 
+# ---- filter Channel (default: Phone)
+info_channel = ""
+kol_channel = next((c for c in mentah.columns if str(c).strip().lower() == "channel"), None)
+if kol_channel is not None:
+    opsi = sorted(mentah[kol_channel].dropna().astype(str).str.strip().unique())
+    default = [o for o in opsi if o.lower() == "phone"] or opsi
+    with st.sidebar:
+        pilihan = st.multiselect("Channel", opsi, default=default)
+    if not pilihan:
+        st.warning("Pilih minimal satu Channel di sidebar.")
+        st.stop()
+    mentah = saring_channel(mentah, pilihan)
+    info_channel = ", ".join(pilihan)
+else:
+    st.warning("Kolom 'Channel' tidak ditemukan, jadi semua baris dipakai.")
+
 df = proses_data(mentah)
-terklasifikasi = df[df["Sub Kategori"] != "-"]
+kasus = kasus_info_req(df)
+terklasifikasi = kasus[kasus["Sub Kategori"] != "-"]
 lainnya = df[df["Sub Kategori"] == "Lainnya"]
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Total baris", f"{len(df):,}")
-c2.metric("Terklasifikasi", f"{len(terklasifikasi):,}")
-c3.metric("Masuk 'Lainnya'", f"{len(lainnya):,}")
-c4.metric("Di luar 6 kategori", f"{len(df) - len(terklasifikasi):,}")
+c1.metric("Total baris (setelah filter)", f"{len(df):,}")
+c2.metric("Total kasus (Informasi + Request)", f"{len(kasus):,}")
+c3.metric("Dirinci ke 6 kategori", f"{len(terklasifikasi):,}")
+c4.metric("Masuk 'Lainnya'", f"{len(lainnya):,}")
 
 st.download_button(
     "⬇️ Unduh hasil Excel",
@@ -560,7 +599,7 @@ tab0, tab1, tab2, tab3 = st.tabs(["📊 Dashboard", "Rekap", "Data Klasifikasi",
 tampil = ["Category", "Kategori Permasalahan", "Deskripsi", "Sub Kategori"]
 
 with tab0:
-    components.html(html_dashboard(df, bulan), height=1450, scrolling=True)
+    components.html(html_dashboard(df, bulan, info_channel), height=1450, scrolling=True)
 with tab1:
     rekap = (
         terklasifikasi.groupby(["Category", "Kategori Permasalahan", "Sub Kategori"])
